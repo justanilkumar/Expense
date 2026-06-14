@@ -1,0 +1,123 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id                  Int                  @id @default(autoincrement())
+  email               String               @unique
+  password            String
+  name                String
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  groupMemberships    GroupMember[]
+  paidExpenses        Expense[]            @relation("PaidExpenses")
+  expenseSplits       ExpenseParticipant[]
+  paidSettlements     Settlement[]         @relation("PayerSettlements")
+  receivedSettlements Settlement[]         @relation("PayeeSettlements")
+}
+
+model Group {
+  id          Int           @id @default(autoincrement())
+  name        String
+  description String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  members     GroupMember[]
+  expenses    Expense[]
+  settlements Settlement[]
+  importJobs  ImportJob[]
+}
+
+model GroupMember {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  groupId   Int
+  joinedAt  DateTime  @default(now())
+  leftAt    DateTime?
+  isActive  Boolean   @default(true)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group     Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, groupId])
+}
+
+model Expense {
+  id           Int                  @id @default(autoincrement())
+  title        String
+  amount       Float
+  currency     String               @default("INR") // "INR" or "USD"
+  paidById     Int
+  date         DateTime
+  groupId      Int
+  splitType    String               @default("EQUAL") // "EQUAL", "EXACT", "PERCENTAGE", "SHARE"
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  paidBy       User                 @relation("PaidExpenses", fields: [paidById], references: [id], onDelete: Cascade)
+  group        Group                @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  participants ExpenseParticipant[]
+}
+
+model ExpenseParticipant {
+  id        Int     @id @default(autoincrement())
+  expenseId Int
+  userId    Int
+  amount    Float   // Calculated amount in the original currency of the expense
+  share     Float?  // Stores percentage value, share counts, or exact amount input
+  expense   Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([expenseId, userId])
+}
+
+model Settlement {
+  id        Int      @id @default(autoincrement())
+  groupId   Int
+  payerId   Int
+  payeeId   Int
+  amount    Float
+  currency  String   @default("INR")
+  date      DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  payer     User     @relation("PayerSettlements", fields: [payerId], references: [id], onDelete: Cascade)
+  payee     User     @relation("PayeeSettlements", fields: [payeeId], references: [id], onDelete: Cascade)
+}
+
+model ImportJob {
+  id        Int           @id @default(autoincrement())
+  name      String
+  status    String        @default("PENDING") // "PENDING", "PROCESSING", "COMPLETED", "FAILED"
+  groupId   Int
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  group     Group         @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  issues    ImportIssue[]
+}
+
+model ImportIssue {
+  id              Int       @id @default(autoincrement())
+  jobId           Int
+  rowNumber       Int
+  issue           String
+  severity        String    // "WARNING", "ERROR"
+  actionTaken     String?   // Resolution detail logged
+  resolved        Boolean   @default(false)
+  suggestedAction String
+  expenseData     String      // JSON representation of the row fields for correction
+  job             ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model ExchangeRate {
+  id             Int      @id @default(autoincrement())
+  currency       String   // "USD", "INR" etc
+  conversionRate Float    // Conversion rate to INR (e.g. 1 USD = 83.0 INR)
+  effectiveDate  DateTime
+
+  @@unique([currency, effectiveDate])
+}
